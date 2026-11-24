@@ -31,3 +31,15 @@ python -m swingmon.inspect --address AA:BB:CC:DD:EE:FF
 ```
 
 Record what you find in [docs/phase1_findings.md](docs/phase1_findings.md).
+
+## Phase 2 — Live motion stream
+
+Subscribe to the accel + gyro + mag characteristic and print decoded samples
+(move or rotate the SensorTile and watch the numbers change):
+
+```powershell
+python -m swingmon.stream --address C0:85:47:32:54:36
+python -m swingmon.stream --address C0:85:47:32:54:36 --duration 10
+```
+
+Press Ctrl+C to stop. Units: accel in mg, gyro in dps, mag in mGauss.
