@@ -43,3 +43,18 @@ python -m swingmon.stream --address C0:85:47:32:54:36 --duration 10
 ```
 
 Press Ctrl+C to stop. Units: accel in mg, gyro in dps, mag in mGauss.
+
+## Phase 3 — Live dashboard
+
+A Streamlit page with Plotly charts for accel X/Y/Z, gyro X/Y/Z, and the gyro
+magnitude `|ω| = sqrt(wx² + wy² + wz²)` with a reference threshold line (preview
+for the Phase 4 swing detector):
+
+```powershell
+streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36
+streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36 --window 5
+```
+
+Everything after `--` is forwarded to the script. Streamlit opens
+`http://localhost:8501` in your browser; shake and rotate the SensorTile to see
+the charts respond.

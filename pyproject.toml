@@ -9,6 +9,9 @@ description = "Sensor-based golf swing monitoring and analysis (ST SensorTile ov
 requires-python = ">=3.10"
 dependencies = [
     "bleak>=0.22",
+    "numpy>=1.26",
+    "plotly>=5.20",
+    "streamlit>=1.32",
 ]
 
 [tool.setuptools.packages.find]
