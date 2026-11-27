@@ -14,11 +14,13 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from swingmon import analyze, storage
 from swingmon.detect import DetectorConfig, DetectorState, SwingDetector, SwingEvent
 from swingmon.ui.streamer import SampleStreamer
 
@@ -32,6 +34,10 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--window", type=float, default=10.0, help="Seconds of history to show")
     p.add_argument("--onset", type=float, default=300.0, help="Swing onset threshold (dps)")
     p.add_argument("--release", type=float, default=50.0, help="Swing release threshold (dps)")
+    p.add_argument("--data-dir", type=Path, default=Path("data"),
+                   help="Directory for saved swing CSVs and index")
+    p.add_argument("--no-save", action="store_true",
+                   help="Disable saving detected swings to disk")
     return p.parse_args(sys.argv[1:])
 
 
@@ -46,14 +52,18 @@ def _ensure_state(address: str, window_s: float, onset: float, release: float) -
             DetectorConfig(onset_dps=onset, release_dps=release)
         )
         st.session_state.events: list[SwingEvent] = []
+        st.session_state.metrics: list = []           # parallel list to events
+        st.session_state.saved_paths: list = []       # parallel list to events
         st.session_state.last_fed_time: float = float("-inf")
 
 
-def _drain_into_detector() -> None:
-    """Feed any samples newer than last_fed_time into the detector."""
+def _drain_into_detector(data_dir: Path | None) -> None:
+    """Feed new samples through the detector, compute metrics, optionally save."""
     streamer: SampleStreamer = st.session_state.streamer
     detector: SwingDetector = st.session_state.detector
     events: list[SwingEvent] = st.session_state.events
+    metrics: list = st.session_state.metrics
+    saved: list = st.session_state.saved_paths
     last_fed: float = st.session_state.last_fed_time
 
     for sample in streamer.snapshot():
@@ -61,10 +71,24 @@ def _drain_into_detector() -> None:
             continue
         last_fed = sample.host_time
         event = detector.feed(sample)
-        if event is not None:
-            events.append(event)
-            if len(events) > MAX_EVENTS_KEPT:
-                del events[: len(events) - MAX_EVENTS_KEPT]
+        if event is None:
+            continue
+
+        m = analyze.compute(event, release_dps=detector.config.release_dps)
+        events.append(event)
+        metrics.append(m)
+
+        path = None
+        if data_dir is not None:
+            path = storage.save_swing(event, data_dir)
+            storage.append_to_index(path, m, data_dir)
+        saved.append(path)
+
+        if len(events) > MAX_EVENTS_KEPT:
+            drop = len(events) - MAX_EVENTS_KEPT
+            del events[:drop]
+            del metrics[:drop]
+            del saved[:drop]
 
     st.session_state.last_fed_time = last_fed
 
@@ -144,9 +168,11 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     st.title("SensorTile — live motion")
+    data_dir = None if args.no_save else args.data_dir.resolve()
+    save_note = f"saving to `{data_dir}`" if data_dir else "**not saving** (--no-save)"
     st.caption(
         f"Device {args.address} · window {args.window:g} s · "
-        f"onset {args.onset:g} dps · release {args.release:g} dps"
+        f"onset {args.onset:g} dps · release {args.release:g} dps · {save_note}"
     )
 
     _ensure_state(args.address, args.window, args.onset, args.release)
@@ -161,9 +187,11 @@ def main() -> None:
     recent_slot = st.empty()
 
     while True:
-        _drain_into_detector()
+        _drain_into_detector(data_dir)
         samples = streamer.snapshot()
         events: list[SwingEvent] = st.session_state.events
+        metrics_list = st.session_state.metrics
+        saved_paths = st.session_state.saved_paths
 
         status_slot.markdown(
             f"**Status:** `{streamer.status}`  ·  "
@@ -222,16 +250,24 @@ def main() -> None:
             )
 
             if events:
-                last = events[-5:][::-1]
-                rows = "\n".join(
-                    f"| {i+1} | {ev.duration_s:.2f} s | {ev.peak_omega_dps:.0f} dps | "
-                    f"{ev.sample_count} samples |"
-                    for i, ev in enumerate(reversed(last))
-                )
+                last_events = events[-5:]
+                last_metrics = metrics_list[-5:]
+                last_paths = saved_paths[-5:]
+                base = len(events) - len(last_events) + 1
+                rows = []
+                for idx, (ev, m, path) in enumerate(
+                    zip(last_events, last_metrics, last_paths)
+                ):
+                    file_cell = path.name if path else "—"
+                    rows.append(
+                        f"| {base + idx} | {m.active_duration_s:.2f} s | "
+                        f"{m.peak_omega_dps:.0f} dps | {m.peak_accel_mg:.0f} mg | "
+                        f"{m.dominant_gyro_axis} | {m.sample_count} | {file_cell} |"
+                    )
                 recent_slot.markdown(
-                    "**Recent swings (newest last):**\n\n"
-                    "| # | duration | peak \\|ω\\| | samples |\n"
-                    "|---|---|---|---|\n" + rows
+                    "**Recent swings:**\n\n"
+                    "| # | active | peak \\|ω\\| | peak \\|a\\| | axis | samples | file |\n"
+                    "|---|---|---|---|---|---|---|\n" + "\n".join(rows)
                 )
 
         time.sleep(REFRESH_INTERVAL_S)

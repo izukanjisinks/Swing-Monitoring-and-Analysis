@@ -74,5 +74,29 @@ streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36 --onset 400 
 - `--release` (default 50 dps) — `|ω|` must drop below this for ~0.5 s to end it
 
 The detector lives in [src/swingmon/detect.py](src/swingmon/detect.py); it's pure
-Python with no BLE or UI dependencies, so it's easy to unit-test and to reuse
-when Phase 5 starts saving swings to CSV.
+Python with no BLE or UI dependencies, so it's easy to unit-test and to reuse.
+
+## Phase 5 — Save and analyze swings
+
+Every detected swing is automatically written to `data/` as its own CSV
+(`swing_YYYYMMDD_HHMMSS_mmm.csv`) and summarized in `data/index.csv`. Per-swing
+metrics (peak `|ω|`, peak `|a|` at impact, active duration, dominant rotation
+axis) are computed on the fly and shown in the dashboard's recent-swings table.
+
+Disable saving:
+```powershell
+streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36 --no-save
+```
+
+### Offline viewer
+
+Open any saved swing in a Plotly HTML chart with metrics printed to the console:
+
+```powershell
+python -m swingmon.view data/swing_20261127_143052_123.csv
+python -m swingmon.view data/swing_20261127_143052_123.csv --open
+```
+
+The command writes a `.html` file next to the CSV showing accel, gyro, `|ω|`,
+and `|a|` on shared axes with peak markers — useful for the report and for
+auditing false detections.
