@@ -58,3 +58,21 @@ streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36 --window 5
 Everything after `--` is forwarded to the script. Streamlit opens
 `http://localhost:8501` in your browser; shake and rotate the SensorTile to see
 the charts respond.
+
+## Phase 4 — Live swing detection
+
+The dashboard also runs a stateful swing detector over the gyro magnitude `|ω|`.
+Detected swings are highlighted as green bands on all three charts, with the
+current state (`IDLE` / `ACTIVE` / `SETTLING`) and a running swing count in the
+status line. Default thresholds target a vigorous arm swing — tune them live:
+
+```powershell
+streamlit run src/swingmon/ui/app.py -- --address C0:85:47:32:54:36 --onset 400 --release 80
+```
+
+- `--onset` (default 300 dps) — `|ω|` must cross this to start a swing
+- `--release` (default 50 dps) — `|ω|` must drop below this for ~0.5 s to end it
+
+The detector lives in [src/swingmon/detect.py](src/swingmon/detect.py); it's pure
+Python with no BLE or UI dependencies, so it's easy to unit-test and to reuse
+when Phase 5 starts saving swings to CSV.
